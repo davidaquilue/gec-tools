@@ -15,6 +15,7 @@ every ``tr`` seconds.
 """
 
 import importlib
+import importlib.metadata
 
 from . import checks, matrices, models, preprocessing
 from .fit import (
@@ -52,7 +53,11 @@ from .targets import (
     stack_targets,
 )
 
-__version__ = "0.1.0"
+try:
+    # Set at install time from the git tag (setuptools-scm)
+    __version__ = importlib.metadata.version("gec-tools")
+except importlib.metadata.PackageNotFoundError:  # not installed, e.g. src/ on path
+    __version__ = "0.0.0"
 
 
 def __getattr__(name):

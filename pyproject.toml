@@ -1,10 +1,10 @@
 [build-system]
-requires = ["setuptools>=64"]
+requires = ["setuptools>=64", "setuptools-scm>=8"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "gec-tools"
-version = "0.1.0"
+dynamic = ["version"]  # from the git tag (setuptools-scm)
 description = "Generative effective connectivity (GEC): targets, fitting, sweeps and checks"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -29,6 +29,10 @@ dev = ["pytest>=7", "ruff>=0.4"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools_scm]
+# Releases are tags vX.Y.Z; between tags: X.Y.(Z+1).devN+g<commit>
+fallback_version = "0.0.0"
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

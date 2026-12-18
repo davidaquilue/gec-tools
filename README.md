@@ -16,12 +16,37 @@ and check reports FC, FS, FS_S and FS_A separately.
 
 ## Install
 
+Releases are git tags `vX.Y.Z` (see the
+[tags](https://github.com/davidaquilue/gec-tools/tags)). For analyses, pin a
+release so that results are reproducible:
+
 ```bash
-git clone https://github.com/davidaquilue/gec-tools.git
-pip install -e gec-tools            # or: pip install -e "gec-tools[dev]"
+pip install "gec-tools @ git+https://github.com/davidaquilue/gec-tools.git@v0.1.0"
 ```
 
+The same line goes in a `requirements.txt` or under `pip:` in a conda
+`environment.yml`; to upgrade, change the tag. Without a tag, pip installs the
+current `main` (the latest development state, not the latest release):
+
+```bash
+pip install "gec-tools @ git+https://github.com/davidaquilue/gec-tools.git"
+```
+
+To develop:
+
+```bash
+git clone https://github.com/davidaquilue/gec-tools.git
+pip install -e "gec-tools[dev]"
+```
+
+`gectools.__version__` is the installed release (e.g. `0.1.0`), or, between
+releases, the next version and the commit (e.g. `0.1.1.dev3+g5b028d9`).
+
 Python >= 3.10; numpy, scipy, pandas, joblib, matplotlib.
+
+Releasing (maintainers): commit to `main`, then
+`git tag -a vX.Y.Z -m "summary" && git push origin vX.Y.Z`. Before 1.0.0,
+minor versions (0.X.0) may change the API.
 
 ## Conventions
 
