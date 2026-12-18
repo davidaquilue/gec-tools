@@ -16,13 +16,12 @@ at which the autocorrelation, averaged over epochs, regions (and subjects),
 drops to 1/e.
 """
 
-import warnings
 from dataclasses import dataclass, fields, replace
 
 import numpy as np
 from joblib import Parallel, delayed
 from scipy.ndimage import gaussian_filter1d
-from scipy.signal import welch
+from scipy.signal import periodogram
 
 from .io import load_npz, save_npz
 from .matrices import asym, edge_vectors, sym, target_matrices
@@ -30,13 +29,16 @@ from .preprocessing import preprocess
 
 ACF_THRESHOLD = 1 / np.e
 HALVES = ("odd", "even")
+# peak_frequencies: how subjects are combined -> default smoothing (Hz), as
+# neuronumba's filterps v2021 ("freqs") and v2015 ("psd")
+PEAK_AVERAGES = {"freqs": 0.005, "psd": 0.01}
 
 
 # ------------------------------------------------------------------ signals
 def as_epochs(x):
     """Signals as (n_epochs, n_regions, n_times); a 2-D array is one
-    epoch. Warns when there are more regions than samples (the array is
-    probably (n_times, n_regions))."""
+    epoch. The orientation is not checked: fine parcellations (e.g.
+    Schaefer 400) can have more regions than samples."""
     x = np.asarray(x, dtype=float)
     if x.ndim == 2:
         x = x[None]
@@ -44,13 +46,6 @@ def as_epochs(x):
         raise ValueError(
             f"signals must be (n_regions, n_times) or "
             f"(n_epochs, n_regions, n_times), got {x.shape}"
-        )
-    if x.shape[1] > x.shape[2]:
-        warnings.warn(
-            f"{x.shape[1]} regions and {x.shape[2]} samples: "
-            f"gectools expects (n_regions, n_times), transpose "
-            f"the data if it is (n_times, n_regions)",
-            stacklevel=3,
         )
     return x
 
@@ -143,14 +138,25 @@ def estimate_theta(targets, return_rates=False):
 
 
 # --------------------------------------------------------- node frequencies
-def power_spectra(x, tr, n_grid=2048):
-    """PSD of every region, mean over epochs, on a common grid 0 .. Nyquist
-    (Welch, one Hann window per epoch). Returns (grid, psd (N, n_grid))."""
+def power_spectra(x, tr, n_grid=None):
+    """PSD of every region: the periodogram (|FFT|^2, no window, as
+    neuronumba's filterps), mean over epochs. On the FFT frequencies
+    k / (n_times tr) up to Nyquist, or interpolated onto ``n_grid`` points
+    0 .. Nyquist. Returns (grid, psd (N, n_freqs))."""
     x = as_epochs(x)
-    grid = np.linspace(0, 1 / (2 * tr), n_grid)
-    f, p = welch(x, fs=1 / tr, nperseg=x.shape[-1], axis=-1)
-    psd = np.array([np.interp(grid, f, region) for region in p.mean(axis=0)])
-    return grid, psd
+    f, p = periodogram(x, fs=1 / tr, axis=-1)
+    p = p.mean(axis=0)
+    if n_grid is None:
+        return f, p
+    grid = np.linspace(0, f[-1], n_grid)
+    return grid, _on_grid(grid, f, p)
+
+
+def _on_grid(grid, f, psd):
+    """psd (N, len(f)) interpolated onto ``grid``."""
+    if len(f) == len(grid) and np.allclose(f, grid):
+        return psd
+    return np.array([np.interp(grid, f, region) for region in psd])
 
 
 def smooth_spectra(grid, psd, sigma):
@@ -168,22 +174,8 @@ def smooth_spectra(grid, psd, sigma):
     return gaussian_filter1d(psd, **kw) / gaussian_filter1d(np.ones(len(grid)), **kw)
 
 
-def peak_frequencies(
-    x, tr, fmin=None, fmax=None, sigma=0.01, n_grid=2048, return_psd=False
-):
-    """Peak frequency (Hz) of every region, the node frequencies of the
-    linear Hopf model.
-
-    x: the (preprocessed) signals of one subject or a list of subjects; the
-    PSDs are averaged over subjects, smoothed by a Gaussian of ``sigma`` Hz
-    (0: none; the lab's default for averaged spectra is 0.01 Hz) and each
-    region's frequency is that of the maximum within [fmin, fmax] (default:
-    up to Nyquist, without 0 Hz). With ``return_psd`` returns (freqs, grid,
-    smoothed mean psd)."""
-    subjects = [x] if isinstance(x, np.ndarray) else list(x)
-    spectra = [power_spectra(s, tr, n_grid) for s in subjects]
-    grid = spectra[0][0]
-    psd = smooth_spectra(grid, np.mean([p for _, p in spectra], axis=0), sigma)
+def _peaks(grid, psd, fmin, fmax):
+    """Frequency of each region's maximum within [fmin, fmax]."""
     fmin = grid[1] if fmin is None else fmin
     fmax = grid[-1] if fmax is None else fmax
     inside = (grid >= fmin) & (grid <= fmax)
@@ -191,7 +183,41 @@ def peak_frequencies(
         raise ValueError(
             f"no frequency in [{fmin}, {fmax}] Hz (Nyquist {grid[-1]:.4g} Hz)"
         )
-    freqs = grid[inside][np.argmax(psd[:, inside], axis=1)]
+    return grid[inside][np.argmax(psd[:, inside], axis=1)]
+
+
+def peak_frequencies(
+    x, tr, fmin=None, fmax=None, average="freqs", sigma=None, return_psd=False
+):
+    """Peak frequency (Hz) of every region, the node frequencies of the
+    linear Hopf model, as neuronumba's filterps:
+
+    average="freqs"  (default, filterps v2021, neuronumba's HFreq) each
+                     subject's spectra are smoothed by a Gaussian of
+                     ``sigma`` = 0.005 Hz and peaked; the peak frequencies
+                     are averaged over subjects.
+    average="psd"    (filterps v2015) the spectra are averaged over subjects,
+                     smoothed (``sigma`` = 0.01 Hz) and peaked once.
+
+    x: the (preprocessed) signals of one subject or a list of subjects;
+    spectra from power_spectra. sigma: 0 for no smoothing. Peaks within
+    [fmin, fmax] (default: up to Nyquist, without 0 Hz). With ``return_psd``
+    returns (freqs, grid, psd): the smoothed spectra averaged over subjects,
+    on the grid of the shortest recording."""
+    if average not in PEAK_AVERAGES:
+        raise ValueError(f"average '{average}' is not one of {list(PEAK_AVERAGES)}")
+    sigma = PEAK_AVERAGES[average] if sigma is None else sigma
+    subjects = [x] if isinstance(x, np.ndarray) else list(x)
+    spectra = [power_spectra(s, tr) for s in subjects]
+    grid = min((g for g, _ in spectra), key=len)
+    if average == "psd":
+        mean = np.mean([_on_grid(grid, g, p) for g, p in spectra], axis=0)
+        psd = smooth_spectra(grid, mean, sigma)
+        freqs = _peaks(grid, psd, fmin, fmax)
+    else:
+        smoothed = [(g, smooth_spectra(g, p, sigma)) for g, p in spectra]
+        freqs = np.mean([_peaks(g, p, fmin, fmax) for g, p in smoothed], axis=0)
+        psd = np.mean([_on_grid(grid, g, p) for g, p in smoothed], axis=0)
     return (freqs, grid, psd) if return_psd else freqs
 
 

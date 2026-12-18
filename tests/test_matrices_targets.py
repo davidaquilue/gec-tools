@@ -40,9 +40,10 @@ def test_estimate_tau_ar1():
     assert abs(gt.estimate_tau(x) - expected) <= 1
 
 
-def test_transposed_warning():
-    with pytest.warns(UserWarning, match="transpose"):
-        gt.targets.fc(np.random.default_rng(0).standard_normal((100, 10)))
+def test_more_regions_than_samples(recwarn):
+    """Fine parcellations can have more regions than samples: no warning."""
+    gt.targets.fc(np.random.default_rng(0).standard_normal((100, 10)))
+    assert not recwarn.list
 
 
 def test_targets_roundtrip(tmp_path, cohort):
@@ -104,10 +105,42 @@ def test_peak_frequencies_smoothing():
     band /= band.std()
     x = band + 0.7 * np.sin(2 * np.pi * 0.4 * np.arange(n) * tr)
     assert gt.peak_frequencies(x, tr, sigma=0) == pytest.approx(0.4, abs=0.002)
-    assert 0.08 < gt.peak_frequencies(x, tr)[0] < 0.12
+    assert 0.08 < gt.peak_frequencies(x, tr, sigma=0.01)[0] < 0.12
     grid = np.linspace(0, 1, 101)
     flat = gt.targets.smooth_spectra(grid, np.ones((2, 101)), 0.05)
     assert np.allclose(flat, 1)  # no loss of power at the edges
+
+
+def test_peak_frequencies_average():
+    """Two subjects, one region at 0.05 Hz (weak) and 0.10 Hz (strong):
+    "freqs" averages the subjects' peaks, "psd" peaks the mean spectrum."""
+    tr, t = 0.5, np.arange(4000) * 0.5
+    rng = np.random.default_rng(6)
+    subjects = [
+        a * np.sin(2 * np.pi * f * t)[None] + 0.1 * rng.standard_normal((1, t.size))
+        for a, f in ((1, 0.05), (2, 0.10))
+    ]
+    assert gt.peak_frequencies(subjects, tr)[0] == pytest.approx(0.075, abs=0.002)
+    assert gt.peak_frequencies(subjects, tr, average="psd")[0] == pytest.approx(
+        0.10, abs=0.002
+    )
+    with pytest.raises(ValueError, match="average"):
+        gt.peak_frequencies(subjects, tr, average="median")
+
+
+def test_preprocess_clips_before_filtering():
+    """An artefact is clipped at 3 SD before band-passing (as neuronumba's
+    BandPassFilter); clip=None keeps it."""
+    rng = np.random.default_rng(7)
+    x = rng.standard_normal((1, 1000))
+    x[0, 500] = 50
+    kw = {"tr": 0.5, "band": (0.01, 0.2)}
+    clipped, kept = preprocess(x, **kw), preprocess(x, clip=None, **kw)
+    assert np.abs(clipped[0, 480:520]).max() < np.abs(kept[0, 480:520]).max()
+    clip = gt.preprocessing.clip_artifacts(x)
+    assert clip.max() == pytest.approx(3 * x.std())
+    with pytest.raises(ValueError, match="NaN"):
+        preprocess(np.full((2, 100), np.nan), 0.5)
 
 
 def test_preprocess_shapes():

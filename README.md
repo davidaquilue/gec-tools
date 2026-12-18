@@ -51,7 +51,8 @@ minor versions (0.X.0) may change the API.
 ## Conventions
 
 * Signals are **(n_regions, n_times)**, or (n_epochs, n_regions, n_times) for
-  epoched M/EEG. A warning is raised when an array looks transposed.
+  epoched M/EEG. The orientation is not checked (fine parcellations can have
+  more regions than samples), so transpose (n_times, n_regions) data first.
 * `tr` is the sampling interval in seconds (the TR for fMRI, 1 / sfreq for
   M/EEG). tau is in samples; `Targets.tau_s` is the lag in seconds.
 * FS is in the model orientation (row = later region), the same as the
@@ -64,9 +65,7 @@ import gectools as gt
 from gectools import checks
 
 # 1. Targets. ts: list of (n_regions, n_times) arrays, one per subject
-targets = gt.compute_cohort_targets(
-    ts, tr=0.72, tau="auto", band=(0.008, 0.08), order=2
-)
+targets = gt.compute_cohort_targets(ts, tr=0.72, tau="auto", band=(0.008, 0.08))
 
 # 2. Are they reliable? (FS_A is the one to worry about)
 checks.target_reliability(targets)  # DataFrame: target x metric
@@ -102,8 +101,8 @@ true GEC is known.
 
 | Module | Main functions |
 |---|---|
-| `preprocessing` | `preprocess` (band-pass, detrend, orthogonalise, z-score, envelope), `bandpass`, `symmetric_orthogonalize` |
-| `targets` | `compute_targets`, `compute_cohort_targets` (shared tau), `average_targets`, `Targets`, `fc`, `fs`, `acf`, `estimate_tau`, `estimate_theta`, `peak_frequencies`, `split_halves` |
+| `preprocessing` | `preprocess` (detrend, demean, clip artefacts, band-pass, orthogonalise, z-score, envelope), `bandpass`, `clip_artifacts`, `symmetric_orthogonalize` |
+| `targets` | `compute_targets`, `compute_cohort_targets` (shared tau), `average_targets`, `Targets`, `fc`, `fs`, `acf`, `estimate_tau`, `estimate_theta`, `peak_frequencies`, `power_spectra`, `split_halves` |
 | `models` | `Langevin`, `NetworkMOU`, `LinearHopf`, `CallableModel`, `SimulatorModel`, `get_model`, `simulate_linear` |
 | `fit` | `FitSettings` (`.original()`, `.fs_a_focused()`), `fit_gec`, `fit_subject`, `fit_subjects`, `fit_group`, `FitResult` |
 | `sweep` | `run_sweep`, `make_grid`, `run_cell`, `SweepResult` (`.table`, `.summary()`, `.best()`, `.pivot()`) |
@@ -145,9 +144,35 @@ then the model's normalisation), with a choice of stopping rule
 `FitSettings.fs_a_focused()` weighs the FS_S and FS_A errors to the size of FC and
 stops on FC + FS_A, which fits FS_A better.
 
-The models' defaults reproduce the lab's fits: `Langevin` and `LinearHopf`
-normalise FS by its own diagonal (`fs_norm="lagged"`, as the MATLAB code);
-pass `fs_norm="zerolag"` to normalise it as the empirical FS.
+All models normalise the simulated FS by the zero-lag variances
+(`fs_norm="zerolag"`), as the empirical FS; `fs_norm="lagged"` (FS_ii = 1)
+reproduces the original MATLAB code.
+
+## Alignment with neuronumba
+
+The defaults follow neuronumba, the lab's Python library:
+
+| Step | gec-tools | neuronumba |
+|---|---|---|
+| Band-pass | `preprocess(..., band=...)`: detrend, demean, clip at 3 SD, Butterworth order 2, MATLAB padding | `BandPassFilter` (same result to ~1e-12) |
+| Node frequencies | `peak_frequencies` (`average="freqs"`, sigma 0.005 Hz; `"psd"`, 0.01 Hz) | `HFreq` / `filterps` v2021 (v2015) |
+| FS | lagged covariance / zero-lag standard deviations, in data and models (`fs_norm="zerolag"`) | `TimeLaggedCOV` with `calc_sigratio` |
+| Coupling normalisation | `LinearHopf` (`coupling_norm="max"`): C / max(C) * 0.2 | `FitGEC`, `NormMethod.MAX` |
+
+Known differences:
+
+* Smoothing of the spectra is centred; neuronumba's `gaussfilt` is shifted
+  by half a frequency bin when the frequency axis has an even length (odd
+  number of samples), which can move a peak by one bin.
+* The empirical FS averages the lagged products over the n_times - tau
+  pairs; neuronumba divides their sum by n_times, so its FS is smaller by
+  tau / n_times (0.1-0.3 % for tau = 1-3 and 1200 samples).
+* In the fit, a coupling clipped to 0 can grow back (the mask is the initial
+  SC support, as in the MATLAB code); in `FitGEC` it stays 0.
+* `LinearHopf` takes the frequencies in Hz (w = 2 pi f). In neuronumba,
+  `HFreq` returns 2 pi f and `Hopf.get_jacobian` multiplies `omega` by 2 pi
+  again (the simulated `Hopf` does not), so passing `HFreq`'s output to the
+  linearised model gives 4 pi^2 f.
 
 ## On a cluster
 

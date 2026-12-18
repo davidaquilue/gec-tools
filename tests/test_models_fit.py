@@ -1,3 +1,4 @@
+import copy
 import warnings
 
 import numpy as np
@@ -27,6 +28,13 @@ def test_observables(model, truth):
     fc, fs = model.observables(C, 1.0)
     assert fc.shape == fs.shape == (8, 8)
     assert np.allclose(np.diag(fc), 1)
+    # FS by the zero-lag variances, as the empirical FS: FS_ii is the
+    # autocorrelation at tau, below 1
+    assert model.fs_norm == "zerolag"
+    assert (np.diag(fs) < 1).all()
+    lagged = copy.copy(model)
+    lagged.fs_norm = "lagged"
+    assert np.allclose(np.diag(lagged.observables(C, 1.0)[1]), 1)
 
 
 def test_get_model():

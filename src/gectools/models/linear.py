@@ -1,19 +1,20 @@
 """
 Linear GEC models, fitted through a coupling matrix C. Defaults correspond to typical
-lab choices.
+lab choices. FS is normalised by the zero-lag variances ("zerolag"), as the
+empirical FS and neuronumba; fs_norm="lagged" (FS_ii = 1) reproduces the
+original MATLAB GEC.
 
 Langevin      dx/dt = -C x. C_ii = sum_j |C_ij| (row sum of the
               off-diagonal), C rescaled so that max(C) = max_c. |S| before
-              the targets (use_abs) and FS normalisation "lagged", as the
-              original MATLAB GEC.
+              the targets (use_abs), as the original MATLAB GEC.
 NetworkMOU    dx/dt = -theta (I - gamma W) x. W >= 0, zero diagonal,
               spectral radius 1 (Nartallo-Kaluarachchi et al.). theta (1/s)
               is the mean decay rate over modes (targets.estimate_theta);
-              any gamma < 1 is stable. FS normalisation "zerolag".
+              any gamma < 1 is stable.
 LinearHopf    Linearised Hopf (Stuart-Landau) oscillators, x and y per
               region: A = [[a I - L, -diag(w)], [diag(w), a I - L]], L the
               Laplacian of C, w = 2 pi f with one frequency per region
-              (targets.peak_frequencies). Only x is observed. FS "lagged".
+              (targets.peak_frequencies). Only x is observed.
               coupling_norm "max" (as neuronumba): zero diagonal,
               max(C) = max_c; "diag": normalised as Langevin, so max(C) is
               the largest row sum and the coupling is much weaker.
@@ -27,7 +28,6 @@ COUPLING_NORMS = ("max", "diag")
 
 
 class Langevin(LinearSystem):
-    fs_norm = "lagged"
     use_abs = True
 
     def __init__(self, max_c=0.2, sigma=0.05, use_abs=True, fs_norm=None):
@@ -87,8 +87,6 @@ class NetworkMOU(LinearSystem):
 
 
 class LinearHopf(LinearSystem):
-    fs_norm = "lagged"
-
     def __init__(
         self, freqs, a=-0.02, max_c=0.2, sigma=0.05, fs_norm=None, coupling_norm="max"
     ):

@@ -7,6 +7,11 @@ initial matrix (the SC support):
     C += eps_fc (FC_emp - FC_sim) + eps_fs (FS_emp - FS_sim)
     C  = max(C, 0), then the model's normalisation
 
+With LinearHopf (coupling_norm "max") this is neuronumba's FitGEC with
+NormMethod.MAX, except that neuronumba masks with the current matrix, so a
+coupling clipped to 0 stays 0; here the mask is the initial support (as the
+original MATLAB code) and clipped couplings can grow back.
+
 ``step_norm`` weighs the parts of the error in the step:
     "none"   as above (original)
     "rms"    C += eps_fc dFC + eps_fs (w_S dFS_S + w_A dFS_A), with

@@ -75,8 +75,9 @@ class LinearSystem(Model):
 
     Subclasses define ``jacobian(C)`` (and usually ``normalize``). The first
     N state variables are the observed regions. FS is divided by the
-    zero-lag variances ("zerolag", as the empirical FS) or by its own
-    diagonal ("lagged", the original MATLAB choice, FS_ii = 1). ``use_abs``
+    zero-lag variances ("zerolag", the default, as the empirical FS and
+    neuronumba) or by its own diagonal ("lagged", the original MATLAB
+    choice, FS_ii = 1). ``use_abs``
     takes |S| before the targets (legacy behaviour)."""
 
     fs_norm = "zerolag"
