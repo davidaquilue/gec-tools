@@ -94,6 +94,22 @@ def test_peak_frequencies():
     assert np.allclose(gt.peak_frequencies(x, tr), f, atol=0.01)
 
 
+def test_peak_frequencies_smoothing():
+    """Broadband power around 0.1 Hz and a weaker pure tone at 0.4 Hz: the
+    tone is the highest bin of the raw spectrum, the band the peak of the
+    smoothed one."""
+    tr, n = 0.5, 8000
+    rng = np.random.default_rng(5)
+    band = gt.preprocessing.bandpass(rng.standard_normal((1, n)), tr, (0.08, 0.12))
+    band /= band.std()
+    x = band + 0.7 * np.sin(2 * np.pi * 0.4 * np.arange(n) * tr)
+    assert gt.peak_frequencies(x, tr, sigma=0) == pytest.approx(0.4, abs=0.002)
+    assert 0.08 < gt.peak_frequencies(x, tr)[0] < 0.12
+    grid = np.linspace(0, 1, 101)
+    flat = gt.targets.smooth_spectra(grid, np.ones((2, 101)), 0.05)
+    assert np.allclose(flat, 1)  # no loss of power at the edges
+
+
 def test_preprocess_shapes():
     rng = np.random.default_rng(4)
     x = rng.standard_normal((3, 5, 400))
