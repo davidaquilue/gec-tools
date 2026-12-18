@@ -106,8 +106,8 @@ true GEC is known.
 | `models` | `Langevin`, `NetworkMOU`, `LinearHopf`, `CallableModel`, `SimulatorModel`, `get_model`, `simulate_linear` |
 | `fit` | `FitSettings` (`.original()`, `.fs_a_focused()`), `fit_gec`, `fit_subject`, `fit_subjects`, `fit_group`, `FitResult` |
 | `sweep` | `run_sweep`, `make_grid`, `run_cell`, `SweepResult` (`.table`, `.summary()`, `.best()`, `.pivot()`) |
-| `checks` | `target_reliability`, `tau_scan`, `split_half_reliability`, `between_subject`, `loo_group_corr`, `signflip_z`, `snr_split_half`, `snr_epochs`, `epoch_signflip`, `fit_metrics`, `fit_quality`, `convergence_diagnostics`, `gec_reliability`, `split_half_gec` |
-| `plotting` | `plot_matrix`, `plot_targets`, `plot_fit`, `plot_history`, `plot_sweep`, `plot_split_half`, `plot_target_reliability`, `plot_tau_scan`, `plot_acf`, `plot_spectra`, `save` |
+| `checks` | `target_reliability`, `tau_scan`, `split_half_reliability`, `between_subject`, `loo_group_corr`, `split_group_corr`, `signflip_z`, `snr_split_half`, `snr_epochs`, `epoch_signflip`, `fit_metrics`, `fit_quality`, `convergence_diagnostics`, `gec_reliability`, `split_half_gec` |
+| `plotting` | `plot_matrix`, `plot_targets`, `plot_fit`, `plot_history`, `plot_sweep`, `plot_split_half`, `plot_split_group`, `plot_target_reliability`, `plot_tau_scan`, `plot_acf`, `plot_spectra`, `save` |
 | `matrices` | `sym`, `asym`, `decompose`, `triu`, `offdiag`, `edge_vectors`, `corr` |
 
 ## Your own model

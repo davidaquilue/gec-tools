@@ -22,11 +22,39 @@ def test_snr_split_half():
     assert checks.snr_split_half(odd, even)["snr"] == pytest.approx(2, 0.1)
 
 
+def test_split_group_corr():
+    """A pattern shared by every subject under independent noise: the group
+    mean is more reliable than half of it, and Spearman-Brown says so. Pure
+    noise has no reliable group mean."""
+    rng = np.random.default_rng(4)
+    pattern = rng.standard_normal(200)
+    shared = pattern + 2 * rng.standard_normal((21, 200))  # odd: halves 10, 11
+    res = checks.split_group_corr(shared, n_perm=200)
+    assert res["r"].shape == (200,)
+    assert res["r_half"] == pytest.approx(res["r"].mean())
+    assert res["r_full"] == pytest.approx(2 * res["r_half"] / (1 + res["r_half"]))
+    assert 0.5 < res["r_half"] < res["r_full"] < 1
+    # Expected for a mean of m subjects with SNR 1/4: r = (m/4) / (1 + m/4)
+    assert res["r_half"] == pytest.approx(2.6 / 3.6, abs=0.05)
+    noise = checks.split_group_corr(rng.standard_normal((20, 200)), n_perm=200)
+    assert abs(noise["r_half"]) < 0.1
+    # Same seed, same splits
+    again = checks.split_group_corr(shared, n_perm=200)
+    assert np.array_equal(again["r"], res["r"])
+    with pytest.raises(ValueError, match=">= 2 subjects"):
+        checks.split_group_corr(shared[:1])
+
+
 def test_target_reliability(cohort):
     table = checks.target_reliability(cohort, n_perm=50)
     assert list(table.index) == ["FC", "FS", "FS_S", "FS_A"]
     # Same model for every subject: FC is shared and reliable
     assert table.loc["FC", "within_r"] > 0.8
+    assert table.loc["FC", "group_r_full"] > table.loc["FC", "group_r"] > 0.8
+    raw = checks.target_reliability(
+        cohort, metrics=["group_r"], n_perm=30, summarize=False
+    )
+    assert raw["FS_A"]["group_r"].shape == (30,)
     assert np.isnan(table.loc["FC", "signflip_z"])
     epochs = checks.target_reliability(cohort, metrics=checks.EPOCH_METRICS, n_perm=50)
     assert np.isfinite(epochs.loc["FS_A", "snr_epochs"])
@@ -127,6 +155,17 @@ def test_plots(tmp_path, cohort, truth, signals):
             )
         ),
         plotting.plot_target_reliability(checks.target_reliability(cohort, n_perm=10)),
+        plotting.plot_split_group(
+            {
+                k: v["group_r"]
+                for k, v in checks.target_reliability(
+                    cohort, metrics=["group_r"], n_perm=20, summarize=False
+                ).items()
+            }
+        ),
+        plotting.plot_split_group(
+            checks.split_group_corr(gt.stack_targets(cohort, "fc").reshape(5, -1))
+        ),
         plotting.plot_acf(gt.acf(signals[0]), tr=0.5, tau=2, max_lag=40),
         plotting.plot_spectra(grid, psd, gt.peak_frequencies(signals[0], 0.5)),
     ]

@@ -352,10 +352,44 @@ def plot_split_half(reliability, ax=None, title="Split-half reliability"):
 
 
 @styled
+def plot_split_group(results, ax=None, title="Reliability of the group mean"):
+    """corr between the means of two random halves of the subjects, over the
+    splits: a checks.split_group_corr result or array of per-split r, or a
+    dict target -> either (e.g. the "group_r" of target_reliability with
+    summarize=False). Dashed: the full-group (Spearman-Brown) value."""
+    if not isinstance(results, dict) or "r" in results:
+        results = {None: results}
+    fig, axes = _axes(ax, size=(4.5, 3.2))
+    ax = axes.ravel()[0]
+    for i, (name, res) in enumerate(results.items()):
+        r = np.asarray(res["r"] if isinstance(res, dict) else res, dtype=float)
+        r_full = 2 * r.mean() / (1 + r.mean())
+        color = TARGET_COLORS.get(name, COLORS[i % len(COLORS)])
+        label = f"{name}: " if name else ""
+        ax.hist(
+            r,
+            bins=30,
+            color=color,
+            alpha=0.6,
+            density=True,
+            label=f"{label}full group {r_full:.2f}",
+        )
+        ax.axvline(r_full, color=color, linestyle="--", linewidth=1)
+    ax.set(xlabel="corr(mean of half A, mean of half B)", ylabel="density", title=title)
+    ax.legend()
+    return fig
+
+
+@styled
 def plot_target_reliability(table, metrics=None, axes=None):
-    """Bars per target for each metric of a target_reliability table."""
+    """Bars per target for each metric of a target_reliability table, up to
+    5 panels per row."""
     metrics = list(table.columns) if metrics is None else list(metrics)
-    fig, axes = _axes(axes, 1, len(metrics), size=(2.6, 2.8))
+    n_cols = min(len(metrics), 5)
+    n_rows = -(-len(metrics) // n_cols)
+    fig, axes = _axes(axes, n_rows, n_cols, size=(2.6, 2.8))
+    for ax in axes.ravel()[len(metrics) :]:
+        ax.set_visible(False)
     for ax, m in zip(axes.ravel(), metrics):
         values = table[m].reindex(TARGETS)
         ax.bar(range(len(TARGETS)), values, color=[TARGET_COLORS[k] for k in TARGETS])

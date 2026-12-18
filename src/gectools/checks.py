@@ -6,6 +6,8 @@ Generic (any edge vectors, X: (n_subjects, n_edges))
                              halves, identifiability (Amico & Goni 2018)
     between_subject          similarity of every pair of subjects
     loo_group_corr           similarity of each subject with the others
+    split_group_corr         similarity of the means of two random halves
+                             of the subjects (reliability of the group mean)
     signflip_null / _z       group FS_A pattern against random sign flips
 Signal to noise of a target
     snr_split_half, snr_epochs, epoch_tstats, fdr_fraction, epoch_signflip
@@ -86,6 +88,27 @@ def loo_group_corr(X, signs=None):
     # Pearson r of each row of X with the same row of loo, all at once
     Xc, Lc = X - X.mean(1, keepdims=True), loo - loo.mean(1, keepdims=True)
     return (Xc * Lc).sum(1) / np.sqrt((Xc**2).sum(1) * (Lc**2).sum(1))
+
+
+def split_group_corr(X, n_perm=1000, seed=0):
+    """corr(mean of one half of the subjects, mean of the other half) over
+    ``n_perm`` random splits: the reliability of the group-average pattern.
+    With an odd number of subjects the halves differ by one.
+
+    Each r is that of a group of n/2 subjects; the Spearman-Brown correction
+    2r / (1 + r) estimates it for the full group (equal halves assumed).
+    Returns {"r": per split, "r_half": mean r, "r_full": corrected}."""
+    X = np.asarray(X, dtype=float)  # (n_subjects, n_edges)
+    if len(X) < 2:
+        raise ValueError(f"split_group_corr needs >= 2 subjects, got {len(X)}")
+    half = len(X) // 2
+    rng = np.random.default_rng(seed)
+    r = np.empty(n_perm)
+    for i in range(n_perm):
+        idx = rng.permutation(len(X))
+        r[i] = corr(X[idx[:half]].mean(axis=0), X[idx[half:]].mean(axis=0))
+    r_half = float(r.mean())
+    return {"r": r, "r_half": r_half, "r_full": 2 * r_half / (1 + r_half)}
 
 
 def signflip_null(X, n_perm=1000, seed=0):
@@ -177,6 +200,10 @@ RELIABILITY_METRICS = {
     "loo_r": "corr(subject, mean of the others) of each subject",
     "signflip_z": "mean loo_r against the subject sign-flip null, in null "
     "SDs (FS_A only)",
+    "group_r": "corr between the means of two random halves of the "
+    "subjects, per split (reliability of a group of n/2)",
+    "group_r_full": "group_r corrected to the full group (Spearman-Brown "
+    "2 r / (1 + r)): reliability of the group average",
 }
 EPOCH_METRICS = ("snr_epochs", "fdr_edges", "epoch_signflip")
 DEFAULT_METRICS = (
@@ -187,6 +214,8 @@ DEFAULT_METRICS = (
     "snr",
     "loo_r",
     "signflip_z",
+    "group_r",
+    "group_r_full",
 )
 
 
@@ -228,6 +257,9 @@ def reliability_metric(name, X, X_odd, X_even, target, E=None, n_perm=1000):
         return loo_group_corr(X)
     if name == "signflip_z":
         return signflip_z(X, n_perm) if target == "FS_A" else np.nan
+    if name in ("group_r", "group_r_full"):
+        split = split_group_corr(X, n_perm)
+        return split["r"] if name == "group_r" else split["r_full"]
     raise KeyError(f"Unknown metric '{name}'. Available: {list(RELIABILITY_METRICS)}")
 
 
